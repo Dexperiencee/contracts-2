@@ -148,6 +148,7 @@ mod contract {
 
             let pool = MaintenancePool {
                 token: token.clone(),
+                creator: creator.clone(),
                 balance: 0,
                 total_deposited: 0,
                 total_withdrawn: 0,
@@ -198,6 +199,7 @@ mod contract {
                 Some(p) => p,
                 None => MaintenancePool {
                     token: token.clone(),
+                    creator: sponsor.clone(),
                     balance: 0,
                     total_deposited: 0,
                     total_withdrawn: 0,
@@ -806,6 +808,22 @@ mod contract {
                 .persistent()
                 .get(&DataKey::Pool(pool_id))
                 .ok_or(Error::PoolNotFound)
+        }
+
+        /// Returns the address that created `pool_id` (#952).
+        ///
+        /// This is the `creator` argument passed to `create_pool`, now
+        /// persisted in `MaintenancePool.creator` so the backend can
+        /// verify ownership without relying solely on `PoolCreated` event
+        /// indexing.  Panics with `PoolNotFound` when no pool exists for
+        /// `pool_id`.
+        pub fn get_pool_creator(env: Env, pool_id: u64) -> Result<Address, Error> {
+            let pool: MaintenancePool = env
+                .storage()
+                .persistent()
+                .get(&DataKey::Pool(pool_id))
+                .ok_or(Error::PoolNotFound)?;
+            Ok(pool.creator)
         }
 
         /// Returns the `index`-th deposit recorded for `pool_id`.

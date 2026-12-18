@@ -9,6 +9,9 @@ use soroban_sdk::{contracttype, Address};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MaintenancePool {
     pub token: Address,
+    /// Address that called `create_pool` (#952). Stored so the backend can
+    /// determine pool ownership without relying solely on `PoolCreated` events.
+    pub creator: Address,
     /// Current on-chain balance held by the pool. Always equal to
     /// `total_deposited - total_withdrawn`: every `deposit` increases this
     /// and `total_deposited` by the same amount, and every `withdraw` or
