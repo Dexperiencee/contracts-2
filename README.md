@@ -355,6 +355,12 @@ fn is_paused_view(env) -> bool;
 - `is_paused_view`: read-only — returns `true` when the contract is
   paused (i.e. `pause` has been called and `unpause` has not). Unlike
   `pause`/`unpause` this does not require admin authorization.
+- `get_deposit_index`: returns the slot index of `sponsor`'s existing
+  deposit in `pool_id`, or `None` if the sponsor has no deposit yet.
+  Clients can use this before calling `deposit` to check whether the
+  sponsor already has a deposit (existing sponsors can always top up,
+  even at capacity) and, combined with `pool.deposit_count >=
+  MAX_DEPOSITS`, to predict a `TooManyDeposits` failure ahead of time.
 - `get_deposit_index`: read-only — looks up whether `sponsor` already has a
   deposit recorded in `pool_id`, returning `Some(index)` (usable with
   `get_deposit`) if so, or `None` if they have not deposited yet. Since

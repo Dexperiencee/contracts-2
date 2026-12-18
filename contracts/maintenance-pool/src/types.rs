@@ -9,6 +9,22 @@ use soroban_sdk::{contracttype, Address};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MaintenancePool {
     pub token: Address,
+    /// Current on-chain balance held by the pool. Always equal to
+    /// `total_deposited - total_withdrawn`: every `deposit` increases this
+    /// and `total_deposited` by the same amount, and every `withdraw` or
+    /// `reclaim_deposit` decreases this and increases `total_withdrawn` by
+    /// the same amount, so the invariant holds after every call, including
+    /// reclaims (#485).
+    pub balance: i128,
+    /// Running total of every `deposit` ever made into this pool. Never
+    /// decreases.
+    pub total_deposited: i128,
+    /// Running total of every outflow from this pool, from both `withdraw`
+    /// (oracle-authorized maintenance draws) and `reclaim_deposit`
+    /// (sponsor-initiated refunds after the inactivity window). A reclaim
+    /// is tracked here exactly like a withdrawal so `balance` stays in
+    /// sync; it does not touch `total_deposited`, since the deposit itself
+    /// already happened and is not being undone.
     /// Current spendable balance. The invariant `balance == total_deposited
     /// - total_withdrawn` always holds: every `deposit` increases `balance`
     /// and `total_deposited` by the same amount, every `withdraw` decreases
