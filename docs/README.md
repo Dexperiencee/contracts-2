@@ -2,6 +2,8 @@
 
 This directory contains design documents and analyses for the MergeFi contracts.
 
+- **[deployment-guide.md](deployment-guide.md)** — Explains the two independent deploy paths (`scripts/deploy.mjs` vs Makefile targets), their differing behavior around `initialize`, and when to use each.
+
 - **[access-control-audit.md](access-control-audit.md)** — Function-by-function audit of every public entrypoint across the three contracts, comparing documented access levels against actual runtime enforcement.
 
 - **[escrow-crowdfunding-design.md](escrow-crowdfunding-design.md)** — Design for multi-sponsor crowdfunding in the escrow contract, enabling multiple sponsors to co-fund the same issue.

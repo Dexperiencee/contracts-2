@@ -86,7 +86,10 @@ export const errorMappings = {
     17: "InvalidSplit",
     18: "SelfPayout",
     19: "InvalidVersion",
-    20: "TooManyRecipients"
+    20: "TooManyRecipients",
+    21: "DeflationaryTransfer",
+    22: "WithdrawCapExceeded",
+    23: "PoolAlreadyExists"
   }
 };
 

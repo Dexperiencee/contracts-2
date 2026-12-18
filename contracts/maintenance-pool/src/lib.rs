@@ -578,6 +578,11 @@ mod contract {
         ///
         /// Callable by anyone and needs no authorization: it can only ever keep
         /// records alive longer, never change what they hold.
+        ///
+        /// Intentionally **not blocked** while paused, as it only refreshes TTLs
+        /// and never moves funds or changes pool state (see
+        /// docs/pause-circuit-breaker-design.md principle 1). See also the
+        /// `pause` doc comment for the full list of pause-exempt operations.
         pub fn keep_alive(env: Env, pool_id: u64) -> Result<(), Error> {
             let pkey = DataKey::Pool(pool_id);
             let pool: MaintenancePool = env
@@ -671,6 +676,9 @@ mod contract {
         /// Still available while paused: `reclaim_deposit`, `sweep`,
         /// `keep_alive`, all `get_*` views, `unpause`, `set_admin`,
         /// `set_oracle`, `set_treasury`, `recover_admin`, `migrate`, `upgrade`.
+        /// This list can drift from the actual gating; each pause-exempt
+        /// function's own doc comment is the source of truth and explains why
+        /// it is exempt.
         pub fn pause(env: Env) -> Result<(), Error> {
             let admin = require_admin(&env)?;
             admin.require_auth();
