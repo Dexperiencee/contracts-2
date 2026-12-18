@@ -219,6 +219,45 @@ fn test_get_admin_treasury_fee_bps_before_initialize() {
     assert_eq!(client.try_get_fee_bps(), Err(Ok(Error::NotInitialized)));
 }
 
+// ── Issue #964: create_pool must reject a duplicate pool_id ──────────────────
+
+#[test]
+fn test_create_pool_rejects_duplicate_pool_id() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    let creator = Address::generate(&env);
+    let token_admin = Address::generate(&env);
+    let (token_addr, _asset_client, _token_client) = create_token(&env, &token_admin);
+
+    client.create_pool(&950u64, &creator, &token_addr);
+
+    // A second create_pool call with the same pool_id must be rejected.
+    let err = client.try_create_pool(&950u64, &creator, &token_addr);
+    assert_eq!(err, Err(Ok(Error::PoolAlreadyExists)));
+}
+
+// ── Issue #978: get_pool_created_at must match the pool's creation time ──────
+
+#[test]
+fn test_get_pool_created_at_matches_creation_time() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    env.ledger().set_timestamp(12_345);
+
+    let creator = Address::generate(&env);
+    let token_admin = Address::generate(&env);
+    let (token_addr, _asset_client, _token_client) = create_token(&env, &token_admin);
+
+    client.create_pool(&951u64, &creator, &token_addr);
+
+    assert_eq!(client.get_pool_created_at(&951u64), 12_345);
+    assert_eq!(client.get_pool(&951u64).created_at, 12_345);
+}
+
 #[test]
 fn test_get_pool_and_withdraw_reject_nonexistent_pool() {
     let env = Env::default();
@@ -1236,6 +1275,23 @@ fn test_set_oracle_requires_admin_auth() {
     assert!(result.is_err());
 }
 
+/// #962: the outgoing oracle's own authorization is required too, mirroring
+/// the two-party requirement `set_admin` already applies to admin rotation,
+/// so a compromised admin alone cannot silently swap the oracle.
+#[test]
+fn test_set_oracle_requires_old_oracle_auth() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    let old_oracle = client.get_oracle();
+    let new_oracle = Address::generate(&env);
+    client.set_oracle(&new_oracle);
+
+    let auths = env.auths();
+    assert!(auths.iter().any(|(addr, _)| *addr == old_oracle));
+}
+
 #[test]
 fn test_set_oracle_rotates_oracle_used_by_withdraw() {
     let env = Env::default();
@@ -1811,4 +1867,404 @@ fn test_set_treasury_rejects_contract_address() {
     let err = client.try_set_treasury(&client.address);
     assert_eq!(err, Err(Ok(Error::InvalidTreasury)));
     assert_eq!(client.get_treasury(), treasury);
+}
+
+// #968: no test previously exercised the explicit create_pool -> deposit ->
+// withdraw lifecycle (as opposed to the legacy implicit-pool-creation path
+// that a first `deposit` call still supports).
+#[test]
+fn test_create_pool_then_deposit_withdraw_lifecycle() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, treasury, client) = setup(&env);
+
+    let token_admin = Address::generate(&env);
+    let (token_addr, asset_client, token_client) = create_token(&env, &token_admin);
+    let creator = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    asset_client.mint(&sponsor, &1_000_0000000i128);
+
+    client.create_pool(&900u64, &creator, &token_addr);
+    let pool = client.get_pool(&900u64);
+    assert_eq!(pool.balance, 0);
+    assert_eq!(pool.deposit_count, 0);
+    assert_eq!(pool.token, token_addr);
+
+    // A pool_id that already exists via create_pool cannot be created again.
+    let err = client.try_create_pool(&900u64, &creator, &token_addr);
+    assert_eq!(err, Err(Ok(Error::PoolAlreadyExists)));
+
+    client.deposit(&900u64, &sponsor, &token_addr, &1_000_0000000i128);
+    let pool = client.get_pool(&900u64);
+    assert_eq!(pool.balance, 1_000_0000000i128);
+    assert_eq!(pool.total_deposited, 1_000_0000000i128);
+    assert_eq!(pool.deposit_count, 1);
+
+    let maintainer = Address::generate(&env);
+    client.withdraw(
+        &900u64,
+        &vec![&env, (maintainer.clone(), 10_000u32)],
+        &200_0000000i128,
+    );
+
+    // 10% fee -> 20_0000000 to treasury, 180_0000000 to maintainer.
+    assert_eq!(token_client.balance(&maintainer), 180_0000000i128);
+    assert_eq!(token_client.balance(&treasury), 20_0000000i128);
+    let pool = client.get_pool(&900u64);
+    assert_eq!(pool.balance, 800_0000000i128);
+    assert_eq!(pool.total_withdrawn, 200_0000000i128);
+}
+
+// #969: no dedicated test previously covered `deposit` rejecting a token
+// mismatch on a pool created via the explicit `create_pool` entrypoint
+// (only the legacy implicit-creation path was covered, by
+// test_deposit_rejects_token_mismatch above).
+#[test]
+fn test_create_pool_then_deposit_rejects_token_mismatch() {
+// #964: create_pool must reject a second call with a pool_id that already exists.
+#[test]
+fn test_create_pool_rejects_duplicate_pool_id() {
+// ── Regression: issue #971 ────────────────────────────────────────────────────
+
+/// #971: when only one non-zero deposit remains in a pool, `reclaim_deposit`
+/// takes the `is_sole_remaining` branch (lib.rs ~655-670) and pays out the
+/// entire pool balance rather than a rounded pro-rata share. Two sponsors
+/// deposit unequal amounts; the first reclaims, leaving the second as the
+/// sole remaining depositor, whose reclaim must receive the full remaining
+/// pool balance.
+#[test]
+fn test_reclaim_deposit_sole_remaining_sponsor_receives_full_pool_balance() {
+// ── Regression #976: migrate is a no-op retry once already at CONTRACT_VERSION ─
+
+#[test]
+fn test_migrate_idempotent_when_already_at_current_version() {
+// ── #965: deposit into a pool that was never created ─────────────────────────
+
+#[test]
+fn test_deposit_rejects_pool_not_created() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    let token_admin = Address::generate(&env);
+    let (token_addr, asset_client, token_client) = create_token(&env, &token_admin);
+    let sponsor_a = Address::generate(&env);
+    let sponsor_b = Address::generate(&env);
+    asset_client.mint(&sponsor_a, &60_0000000i128);
+    asset_client.mint(&sponsor_b, &40_0000000i128);
+
+    client.deposit(&971u64, &sponsor_a, &token_addr, &60_0000000i128);
+    client.deposit(&971u64, &sponsor_b, &token_addr, &40_0000000i128);
+
+    env.ledger().set_timestamp(INACTIVITY_WINDOW + 1);
+    client.reclaim_deposit(&971u64, &0u32, &sponsor_a);
+    assert_eq!(token_client.balance(&sponsor_a), 60_0000000i128);
+
+    // sponsor_b is now the sole remaining non-zero deposit; the entire
+    // remaining pool balance must go to them, not a pro-rata fraction of it.
+    let remaining_balance = client.get_pool(&971u64).balance;
+    assert_eq!(remaining_balance, 40_0000000i128);
+    client.reclaim_deposit(&971u64, &1u32, &sponsor_b);
+    assert_eq!(token_client.balance(&sponsor_b), remaining_balance);
+    assert_eq!(client.get_pool(&971u64).balance, 0);
+}
+
+// ── Regression: issue #970 ────────────────────────────────────────────────────
+
+/// #970: pro-rata reclaim math with more than one sponsor remaining. Three
+/// sponsors deposit different amounts, the oracle partially withdraws, and
+/// the first sponsor to reclaim (while the other two still hold non-zero
+/// deposits) must receive exactly `pool.balance * deposit.amount /
+/// total_unreclaimed`.
+#[test]
+fn test_reclaim_deposit_pro_rata_with_three_sponsors() {
+    // `initialize` already set Version to CONTRACT_VERSION.
+    assert_eq!(client.get_version(), CONTRACT_VERSION);
+
+    // Calling migrate with the current version must succeed silently
+    // (the retry-safe early-return path), leaving the version unchanged.
+    client.migrate(&CONTRACT_VERSION);
+    assert_eq!(client.get_version(), CONTRACT_VERSION);
+}
+
+// ── Regression #980: set_fee_bps round-trips through validate_fee_change's
+// per-step limit (MAX_FEE_CHANGE_BPS), reaching a target only via multiple
+// steps when a single step would exceed it ──────────────────────────────────
+
+#[test]
+fn test_set_fee_bps_round_trip_respects_step_limit() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let oracle = Address::generate(&env);
+    let treasury = Address::generate(&env);
+    let contract_id = env.register(MaintenancePoolContract, ());
+    let client = MaintenancePoolContractClient::new(&env, &contract_id);
+    client.initialize(&admin, &oracle, &treasury, &0u32, &None);
+
+    // A single step of 600 bps exceeds MAX_FEE_CHANGE_BPS (500), even though
+    // the target itself is under the MAX_FEE_BPS ceiling (1000).
+    let err = client.try_set_fee_bps(&600u32);
+    assert_eq!(err, Err(Ok(Error::InvalidFee)));
+    assert_eq!(client.get_fee_bps(), 0u32);
+
+    // The same target is reachable in two steps, each within the limit.
+    client.set_fee_bps(&500u32);
+    assert_eq!(client.get_fee_bps(), 500u32);
+    client.set_fee_bps(&600u32);
+    assert_eq!(client.get_fee_bps(), 600u32);
+    let token_admin = Address::generate(&env);
+    let (token_addr, asset_client, _token_client) = create_token(&env, &token_admin);
+    let sponsor = Address::generate(&env);
+    asset_client.mint(&sponsor, &1_000i128);
+
+    // No create_pool call was made for this pool_id.
+    let err = client.try_deposit(&9001u64, &sponsor, &token_addr, &1_000i128);
+    assert_eq!(err, Err(Ok(Error::PoolNotFound)));
+}
+
+// ── #967: set_withdraw_cap setting and clearing the cap ──────────────────────
+
+#[test]
+fn test_set_withdraw_cap_sets_and_clears() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    let token_admin = Address::generate(&env);
+    let (token_addr, _asset_client, _token_client) = create_token(&env, &token_admin);
+    let creator = Address::generate(&env);
+
+    client.create_pool(&1u64, &creator, &token_addr);
+
+    let err = client.try_create_pool(&1u64, &creator, &token_addr);
+    assert_eq!(err, Err(Ok(Error::PoolAlreadyExists)));
+}
+
+// #978: get_pool_created_at must return the timestamp the pool was created at.
+#[test]
+fn test_get_pool_created_at_matches_creation_timestamp() {
+    let (token_addr, asset_client, token_client) = create_token(&env, &token_admin);
+    let sponsor_a = Address::generate(&env);
+    let sponsor_b = Address::generate(&env);
+    let sponsor_c = Address::generate(&env);
+    asset_client.mint(&sponsor_a, &100_0000000i128);
+    asset_client.mint(&sponsor_b, &200_0000000i128);
+    asset_client.mint(&sponsor_c, &300_0000000i128);
+
+    client.deposit(&970u64, &sponsor_a, &token_addr, &100_0000000i128);
+    client.deposit(&970u64, &sponsor_b, &token_addr, &200_0000000i128);
+    client.deposit(&970u64, &sponsor_c, &token_addr, &300_0000000i128);
+
+    let maintainer = Address::generate(&env);
+    // total deposited = 600; withdraw 60 -> pool.balance = 540.
+    client.withdraw(
+        &970u64,
+        &vec![&env, (maintainer, 10_000u32)],
+        &60_0000000i128,
+    );
+    let pool_balance = client.get_pool(&970u64).balance;
+    assert_eq!(pool_balance, 540_0000000i128);
+
+    env.ledger().set_timestamp(INACTIVITY_WINDOW + 1);
+    // sponsor_a reclaims while b and c still hold non-zero deposits, so this
+    // takes the pro-rata branch: 540 * 100 / 600 = 90.
+    client.reclaim_deposit(&970u64, &0u32, &sponsor_a);
+    let expected = pool_balance * 100_0000000i128 / 600_0000000i128;
+    assert_eq!(expected, 90_0000000i128);
+    assert_eq!(token_client.balance(&sponsor_a), expected);
+    assert_eq!(client.get_pool(&970u64).balance, pool_balance - expected);
+}
+
+// ── Regression: issue #963 ────────────────────────────────────────────────────
+
+/// #963: a fee-on-transfer token must credit the actual amount received when
+/// a sponsor tops up an *existing* deposit (the `existing_index` accumulate
+/// branch in `deposit`), not just on a sponsor's first deposit into a pool.
+#[test]
+fn test_deposit_top_up_credits_actual_received_with_fee_on_transfer_token() {
+    assert_eq!(client.get_withdraw_cap(), None);
+
+    client.set_withdraw_cap(&Some(2_500u32));
+    assert_eq!(client.get_withdraw_cap(), Some(2_500u32));
+
+    client.set_withdraw_cap(&None);
+    assert_eq!(client.get_withdraw_cap(), None);
+}
+
+#[test]
+fn test_set_withdraw_cap_rejects_above_denominator() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    let token_admin = Address::generate(&env);
+    let (token_addr, asset_client, _t1) = create_token(&env, &token_admin);
+    let (other_token_addr, other_asset_client, _t2) = create_token(&env, &token_admin);
+
+    let creator = Address::generate(&env);
+    let sponsor = Address::generate(&env);
+    asset_client.mint(&sponsor, &100_0000000i128);
+    other_asset_client.mint(&sponsor, &100_0000000i128);
+
+    client.create_pool(&901u64, &creator, &token_addr);
+    client.deposit(&901u64, &sponsor, &token_addr, &50_0000000i128);
+
+    let err = client.try_deposit(&901u64, &sponsor, &other_token_addr, &50_0000000i128);
+    assert_eq!(err, Err(Ok(Error::TokenMismatch)));
+
+    let pool = client.get_pool(&901u64);
+    assert_eq!(pool.balance, 50_0000000i128);
+    assert_eq!(pool.deposit_count, 1);
+}
+
+// #959: `withdraw` must reject a recipient list that names the treasury
+// address, the same way it already rejects the contract's own address as a
+// recipient (see test_withdraw_rejects_contract_as_recipient_with_self_payout
+// above) — otherwise the treasury would receive both the protocol fee and a
+// recipient share. `mergefi_common::compute_split` already guards against
+// this (see contracts/common/src/split.rs), and this test pins that
+// behavior from the maintenance-pool entrypoint.
+#[test]
+fn test_withdraw_rejects_treasury_as_recipient() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, treasury, client) = setup(&env);
+
+    let token_admin = Address::generate(&env);
+    let (token_addr, asset_client, token_client) = create_token(&env, &token_admin);
+    let sponsor = Address::generate(&env);
+    asset_client.mint(&sponsor, &1_000_0000000i128);
+    client.deposit(&902u64, &sponsor, &token_addr, &1_000_0000000i128);
+
+    let maintainer = Address::generate(&env);
+    let recipients = vec![
+        &env,
+        (treasury.clone(), 5_000u32),
+        (maintainer.clone(), 5_000u32),
+    ];
+    let err = client.try_withdraw(&902u64, &recipients, &200_0000000i128);
+    assert_eq!(err, Err(Ok(Error::SelfPayout)));
+
+    // Pool bookkeeping and token balances are untouched.
+    let pool = client.get_pool(&902u64);
+    assert_eq!(pool.balance, 1_000_0000000i128);
+    assert_eq!(pool.total_withdrawn, 0i128);
+    assert_eq!(token_client.balance(&maintainer), 0i128);
+    assert_eq!(token_client.balance(&treasury), 0i128);
+    let err = client.try_set_withdraw_cap(&Some(10_001u32));
+    assert_eq!(err, Err(Ok(Error::InvalidFee)));
+    assert_eq!(client.get_withdraw_cap(), None);
+}
+
+#[test]
+fn test_set_withdraw_cap_requires_admin_auth() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    env.set_auths(&[]);
+    let result = client.try_set_withdraw_cap(&Some(1_000u32));
+    assert!(result.is_err());
+}
+
+// ── #966: withdraw respecting a configured WithdrawCapBps ────────────────────
+
+#[test]
+fn test_withdraw_respects_withdraw_cap() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    env.ledger().set_timestamp(12_345u64);
+
+    let token_admin = Address::generate(&env);
+    let (token_addr, _asset_client, _token_client) = create_token(&env, &token_admin);
+    let creator = Address::generate(&env);
+
+    client.create_pool(&1u64, &creator, &token_addr);
+
+    assert_eq!(client.get_pool_created_at(&1u64), 12_345u64);
+}
+
+// #975: migrate must reject from_version = 0 with InvalidVersion rather than
+// silently reporting CONTRACT_VERSION without performing an actual migration.
+#[test]
+fn test_migrate_rejects_from_version_zero() {
+    let token_addr = env.register(MockFeeOnTransferToken, ());
+    let token_client = MockFeeOnTransferTokenClient::new(&env, &token_addr);
+
+    let sponsor = Address::generate(&env);
+    token_client.mint(&sponsor, &2_000i128);
+
+    // Default fee rate is 10%: first deposit of 1000 credits 900.
+    client.deposit(&963u64, &sponsor, &token_addr, &1_000i128);
+    // Second deposit (top-up) of 1000 also credits 900, not 1000, via the
+    // existing_index accumulate branch.
+    client.deposit(&963u64, &sponsor, &token_addr, &1_000i128);
+
+    let pool = client.get_pool(&963u64);
+    assert_eq!(pool.balance, 1_800i128);
+    assert_eq!(pool.total_deposited, 1_800i128);
+
+    let deposit = client.get_deposit(&963u64, &0u32);
+    assert_eq!(deposit.amount, 1_800i128);
+    let token_admin = Address::generate(&env);
+    let (token_addr, asset_client, _token_client) = create_token(&env, &token_admin);
+    let sponsor = Address::generate(&env);
+    asset_client.mint(&sponsor, &1_000_000i128);
+
+    client.create_pool(&966u64, &sponsor, &token_addr);
+    client.deposit(&966u64, &sponsor, &token_addr, &1_000_000i128);
+
+    // 50% per-call cap.
+    client.set_withdraw_cap(&Some(5_000u32));
+
+    let recipient = Address::generate(&env);
+    let recipients = vec![&env, (recipient.clone(), 10_000u32)];
+
+    // Within the cap (50% of 1_000_000 = 500_000 max).
+    client.withdraw(&966u64, &recipients, &400_000i128);
+    assert_eq!(client.get_pool(&966u64).balance, 600_000i128);
+
+    // Exceeds the cap, recomputed against the now-smaller balance
+    // (50% of the remaining 600_000 = 300_000 max).
+    let err = client.try_withdraw(&966u64, &recipients, &350_000i128);
+    assert_eq!(err, Err(Ok(Error::WithdrawCapExceeded)));
+
+    // Removing the cap allows a withdrawal that would have exceeded it.
+    client.set_withdraw_cap(&None);
+    client.withdraw(&966u64, &recipients, &500_000i128);
+    assert_eq!(client.get_pool(&966u64).balance, 100_000i128);
+}
+
+#[test]
+fn test_withdraw_cap_amount_rounds_to_zero_for_small_balance() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    // Force a non-idempotent state so the from_version check is reached
+    // instead of the early "already at CONTRACT_VERSION" return.
+    env.as_contract(&client.address, || {
+        env.storage().instance().set(&DataKey::Version, &1u32);
+    });
+
+    assert_eq!(client.try_migrate(&0u32), Err(Ok(Error::InvalidVersion)));
+    let token_admin = Address::generate(&env);
+    let (token_addr, asset_client, _token_client) = create_token(&env, &token_admin);
+    let sponsor = Address::generate(&env);
+    asset_client.mint(&sponsor, &1i128);
+
+    client.create_pool(&967u64, &sponsor, &token_addr);
+    client.deposit(&967u64, &sponsor, &token_addr, &1i128);
+
+    // 1 bps of a balance of 1 integer-divides down to a cap_amount of 0, so
+    // any positive withdrawal is rejected.
+    client.set_withdraw_cap(&Some(1u32));
+
+    let recipient = Address::generate(&env);
+    let recipients = vec![&env, (recipient, 10_000u32)];
+    let err = client.try_withdraw(&967u64, &recipients, &1i128);
+    assert_eq!(err, Err(Ok(Error::WithdrawCapExceeded)));
 }

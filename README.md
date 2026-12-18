@@ -362,6 +362,20 @@ fn is_paused_view(env) -> bool;
   and a pool is capped at `MAX_DEPOSITS` distinct sponsors, clients can
   call this before depositing to predict whether a new-sponsor `deposit`
   call would fail with `TooManyDeposits`.
+- `create_pool(pool_id, creator, token)`: must be called once before any
+  `deposit` against that `pool_id` (#812). Before this was added, a pool
+  was created implicitly by its first deposit, so a typo'd `pool_id`
+  could silently fund a brand-new pool instead of the intended one;
+  `deposit` now rejects an unknown `pool_id` with `PoolNotFound` instead.
+  In practice the backend creates the pool for a repo/org once
+  (creator-authorized) before any sponsor can deposit into it.
+- `set_withdraw_cap(cap_bps)` / `get_withdraw_cap()`: admin-only per-call
+  withdraw cap (#815), in basis points of the pool's *current* balance
+  (e.g. `2500` = at most 25% of the balance per `withdraw` call). Defaults
+  to no cap (`None`) until an admin sets one; pass `None` to clear it.
+  This bounds how much a single `withdraw` call can move if the oracle
+  key is ever compromised — a malicious oracle is limited to the
+  configured fraction per call rather than the whole pool at once.
 
 ### When can sponsors get money back?
 

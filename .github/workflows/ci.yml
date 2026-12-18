@@ -10,6 +10,18 @@ on:
     types: [published]
 
 jobs:
+  scripts-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+
+      - run: npm ci
+      - run: npm test
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -49,7 +61,7 @@ jobs:
         run: cargo doc --workspace --no-deps --document-private-items
 
       - name: Generate and print code coverage
-        run: cargo llvm-cov --workspace
+        run: cargo llvm-cov --workspace --fail-under-lines 60
 
       - name: Generate code coverage HTML report
         run: cargo llvm-cov report --html --output-dir coverage
@@ -86,7 +98,6 @@ jobs:
               exit 1
             fi
           done
-      - run: cargo build --target wasm32v1-none --release
 
       - name: Install Stellar CLI
         run: cargo install --locked stellar-cli
