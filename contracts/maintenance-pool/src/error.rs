@@ -1,5 +1,12 @@
 use soroban_sdk::contracterror;
 
+/// Error codes are assigned in the order each variant was added, not in
+/// strict numerical/declaration order: `PoolAlreadyExists` (#812) was added
+/// before `WithdrawCapExceeded` (#815) but was given the higher code (23 vs
+/// 22) to avoid renumbering already-shipped variants. Treat each code as a
+/// stable, append-only identifier rather than inferring anything from its
+/// position in this enum. Keep `scripts/error-codes.mjs` in sync whenever a
+/// variant is added here.
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]

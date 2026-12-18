@@ -55,6 +55,12 @@ pub struct MaintenancePool {
 pub struct Deposit {
     pub sponsor: Address,
     pub amount: i128,
+    /// Set when the deposit sub-record is first created, and **overwritten**
+    /// on every subsequent top-up by the same sponsor (see `deposit` in
+    /// lib.rs). The original deposit time is not preserved across top-ups.
+    /// `reclaim_deposit` folds this into its inactivity-window check (via
+    /// `last_pool_activity`), so topping up a deposit also resets that
+    /// sponsor's reclaim clock.
     pub timestamp: u64,
 }
 
