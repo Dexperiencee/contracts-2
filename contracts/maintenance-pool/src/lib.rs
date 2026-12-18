@@ -28,6 +28,16 @@ use mergefi_common::{extend_instance_ttl, BPS_DENOMINATOR};
 /// `withdraw` occurs against the pool for this duration, any sponsor
 /// can reclaim their own deposit. This mirrors escrow's GRACE_PERIOD
 /// concept but applied per-deposit rather than per-pool.
+///
+/// Set to 90 days rather than escrow's 14-day `GRACE_PERIOD`: escrow and
+/// milestones fund a single issue or release toward one fixed deadline, so
+/// a short grace period after that deadline is enough to tell a stalled
+/// payout from a healthy one. A maintenance pool has no deadline at all —
+/// it funds ongoing upkeep of a repo/org, and maintenance activity is
+/// naturally sporadic (a quiet month between releases is normal, not a
+/// sign the admin has disappeared). A 14-day window would let a sponsor
+/// reclaim funds during an ordinary lull; 90 days gives enough margin to
+/// tell "the pool is between maintenance cycles" from "the admin is gone".
 pub const INACTIVITY_WINDOW: u64 = 90 * 24 * 60 * 60; // 90 days
 
 /// Maximum number of deposits a single pool may record (issue #94).
@@ -36,6 +46,14 @@ pub const INACTIVITY_WINDOW: u64 = 90 * 24 * 60 * 60; // 90 days
 /// calls grow without limit, and Soroban caps a transaction footprint at
 /// 100 ledger entries (a cap of 100 would already exceed it). Mirrors
 /// `MAX_SPONSORS` in escrow/milestones.
+///
+/// Set higher than escrow/milestones' `MAX_SPONSORS` (20): those contracts
+/// are scoped to one issue or release, typically funded by a small,
+/// one-off set of sponsors. A maintenance pool is scoped to an entire
+/// repo/org and stays open indefinitely, so it accumulates sponsors over
+/// a much longer lifetime. 50 deposit entries plus the parent `Pool`
+/// record still sit comfortably under the 100-entry footprint ceiling
+/// that rules out 100 itself.
 pub const MAX_DEPOSITS: u32 = 50;
 
 /// Current version of the storage schema. Incremented on breaking layout changes.
@@ -214,6 +232,18 @@ mod contract {
                 return Err(Error::TooManyDeposits);
             }
 
+            // `measure_transfer_delta` snapshots this *contract's total* balance
+            // of `token` before and after the transfer, not a balance scoped to
+            // `pool_id` — the contract has no such per-pool token balance to
+            // read, since all pools sharing a token draw from the same
+            // underlying account. This is safe from a concurrent-deposit
+            // interleaving a different pool's transfer into this delta only
+            // because Soroban executes one contract invocation to completion
+            // before starting the next against the same contract instance
+            // (issue #960): there is no concurrent/interleaved execution
+            // *within* a single contract's storage to race against here, so
+            // the before/after balance reads below always bracket exactly this
+            // call's own transfer.
             let token_client = token::Client::new(&env, &token);
             let actual_received = mergefi_common::measure_transfer_delta(
                 &env,
@@ -875,13 +905,17 @@ mod contract {
             Ok(())
         }
 
-        /// Admin-only: rotate the oracle address. Requires both current admin
-        /// and new oracle authorization.
+        /// Admin-only: rotate the oracle address. Requires current admin,
+        /// current oracle, and new oracle authorization (#962) — mirroring
+        /// the two-party requirement `set_admin` already applies, so a
+        /// compromised admin alone cannot silently swap the oracle to a
+        /// colluding address.
         pub fn set_oracle(env: Env, new_oracle: Address) -> Result<(), Error> {
             // Authorization first — matches escrow::set_oracle ordering (#799).
             require_admin(&env)?.require_auth();
             new_oracle.require_auth();
             let old_oracle = require_oracle(&env)?;
+            old_oracle.require_auth();
             env.storage().instance().set(&DataKey::Oracle, &new_oracle);
             extend_instance_ttl(&env);
             OracleChanged {

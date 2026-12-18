@@ -25,6 +25,22 @@ pub struct MaintenancePool {
     /// is tracked here exactly like a withdrawal so `balance` stays in
     /// sync; it does not touch `total_deposited`, since the deposit itself
     /// already happened and is not being undone.
+    /// Current spendable balance. The invariant `balance == total_deposited
+    /// - total_withdrawn` always holds: every `deposit` increases `balance`
+    /// and `total_deposited` by the same amount, every `withdraw` decreases
+    /// `balance` and increases `total_withdrawn` by the same amount, and
+    /// every `reclaim_deposit` likewise decreases `balance` and increases
+    /// `total_withdrawn` by the same amount (reclaims count as an outflow,
+    /// just like an oracle withdraw) rather than adjusting
+    /// `total_deposited`.
+    pub balance: i128,
+    /// Running sum of every `deposit` amount ever made into this pool.
+    /// Never decreases, including after a `reclaim_deposit`.
+    pub total_deposited: i128,
+    /// Running sum of every outflow from this pool, via either `withdraw`
+    /// or `reclaim_deposit`. Both are tracked here so `balance ==
+    /// total_deposited - total_withdrawn` holds regardless of which path
+    /// funds left through.
     pub total_withdrawn: i128,
     pub created_at: u64,
     pub deposit_count: u32,

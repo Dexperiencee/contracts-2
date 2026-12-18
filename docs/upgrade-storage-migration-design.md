@@ -6,7 +6,7 @@ This document outlines the upgrade mechanism, storage versioning strategy, and m
 
 ## Problem Statement
 
-MergeFi contracts currently have no upgrade mechanism. Deploying a new wasm version creates a new contract address with empty storage, stranding existing on-chain state. This is unacceptable for contracts holding live user funds.
+Historically, MergeFi contracts had no upgrade mechanism: deploying a new wasm version created a new contract address with empty storage, stranding existing on-chain state — unacceptable for contracts holding live user funds. This section describes that original problem; see "Retrofitting Already-Deployed Contracts" below and [`contract-version-migration-guide.md`](./contract-version-migration-guide.md) for the upgrade/migrate functions that now exist in all three contracts.
 
 ## Soroban Upgrade Mechanism
 
@@ -36,6 +36,29 @@ Primary references:
 ## Storage Versioning Strategy
 
 We implement a versioning convention to safely detect and migrate old-shape data when struct layouts change.
+
+### What a version bump means, today
+
+All three contracts share one `CONTRACT_VERSION` constant (currently `2`,
+bumped together — each crate has a test asserting its value matches the
+other two). A bump is warranted whenever a `#[contracttype]` struct's field
+layout changes in a way that isn't safely backward-compatible for existing
+stored data (see "Migration Scenarios" below for what "safe" vs. "not
+safe" looks like in practice).
+
+As of today, no contract has actually gone through a real v1→v2 storage
+transformation: `CONTRACT_VERSION` started at `2` from the first deployment
+covered by this design, so every contract's stored `Version` key has only
+ever been written as `2` by `initialize`. Consequently `migrate` in the
+current code is scaffolding only — it validates `from_version` and bumps
+the stored `Version`, but performs no field-level data rewrite, because
+there is no prior version's data in the wild to rewrite. `from_version = 0`
+is explicitly rejected for the same reason: a contract reporting version 0
+predates the `Version` key entirely, and accepting it would let `migrate`
+silently stamp `Version = 2` without doing the real v0→v2 migration that
+case would actually require. The next *real* version bump (e.g. `2` → `3`)
+is where the concrete field-by-field transformation described in a
+"Migration Scenario" below would need to be implemented inside `migrate`.
 
 ### Approach
 
