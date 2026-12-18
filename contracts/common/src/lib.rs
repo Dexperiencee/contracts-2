@@ -223,6 +223,33 @@ pub fn extend_instance_ttl(env: &Env) {
 ///
 /// # When to use this
 ///
+/// Wrap any user-initiated deposit — a transfer *into* the contract that
+/// immediately credits an internal balance (escrow funding, milestone
+/// funding, maintenance-pool `deposit`) — in `measure_transfer_delta` and use
+/// the returned value, not the caller-supplied `amount`, for bookkeeping.
+/// Any token the contract accepts from an external party could in principle
+/// be fee-on-transfer or rebasing, so this applies regardless of which token
+/// is configured for a given pool/escrow/milestone.
+///
+/// # Edge cases
+///
+/// * **Zero delta** — a legitimately zero `amount` requested by the caller.
+///   Callers should treat this as `Error::InvalidAmount` (or equivalent): the
+///   deposit itself was invalid, not the transfer mechanics.
+/// * **Negative delta** — a deflationary / fee-on-transfer token reduced the
+///   contract's balance even though tokens were nominally sent *in*. Callers
+///   must reject this distinctly (e.g. `Error::DeflationaryTransfer`) rather
+///   than collapsing it into the zero-amount case; doing so previously made
+///   both situations indistinguishable (#830).
+///
+/// # Why `sweep` does not use this
+///
+/// `sweep`-style functions (e.g. maintenance-pool's `sweep`) are not wrapping
+/// a single transfer whose before/after delta needs measuring — they compute
+/// a surplus as `actual_token_balance - internal_balance` and move *out*
+/// exactly that surplus. There is no caller-supplied `amount` to validate
+/// against, so `measure_transfer_delta`'s before/after comparison doesn't
+/// apply; the balance query it would perform is already being done directly.
 /// Wrap any *inbound* transfer that is user-initiated and whose amount then
 /// feeds into on-chain bookkeeping — e.g. `fund`/`contribute`/`deposit`
 /// pulling tokens from a sponsor. Outbound-only paths like `sweep` don't

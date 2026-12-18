@@ -6,7 +6,7 @@ This document outlines the upgrade mechanism, storage versioning strategy, and m
 
 ## Problem Statement
 
-MergeFi contracts currently have no upgrade mechanism. Deploying a new wasm version creates a new contract address with empty storage, stranding existing on-chain state. This is unacceptable for contracts holding live user funds.
+Historically, MergeFi contracts had no upgrade mechanism: deploying a new wasm version created a new contract address with empty storage, stranding existing on-chain state — unacceptable for contracts holding live user funds. This section describes that original problem; see "Retrofitting Already-Deployed Contracts" below and [`contract-version-migration-guide.md`](./contract-version-migration-guide.md) for the upgrade/migrate functions that now exist in all three contracts.
 
 ## Soroban Upgrade Mechanism
 
