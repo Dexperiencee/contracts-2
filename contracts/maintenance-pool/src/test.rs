@@ -219,6 +219,45 @@ fn test_get_admin_treasury_fee_bps_before_initialize() {
     assert_eq!(client.try_get_fee_bps(), Err(Ok(Error::NotInitialized)));
 }
 
+// ── Issue #964: create_pool must reject a duplicate pool_id ──────────────────
+
+#[test]
+fn test_create_pool_rejects_duplicate_pool_id() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    let creator = Address::generate(&env);
+    let token_admin = Address::generate(&env);
+    let (token_addr, _asset_client, _token_client) = create_token(&env, &token_admin);
+
+    client.create_pool(&950u64, &creator, &token_addr);
+
+    // A second create_pool call with the same pool_id must be rejected.
+    let err = client.try_create_pool(&950u64, &creator, &token_addr);
+    assert_eq!(err, Err(Ok(Error::PoolAlreadyExists)));
+}
+
+// ── Issue #978: get_pool_created_at must match the pool's creation time ──────
+
+#[test]
+fn test_get_pool_created_at_matches_creation_time() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_admin, _treasury, client) = setup(&env);
+
+    env.ledger().set_timestamp(12_345);
+
+    let creator = Address::generate(&env);
+    let token_admin = Address::generate(&env);
+    let (token_addr, _asset_client, _token_client) = create_token(&env, &token_admin);
+
+    client.create_pool(&951u64, &creator, &token_addr);
+
+    assert_eq!(client.get_pool_created_at(&951u64), 12_345);
+    assert_eq!(client.get_pool(&951u64).created_at, 12_345);
+}
+
 #[test]
 fn test_get_pool_and_withdraw_reject_nonexistent_pool() {
     let env = Env::default();
