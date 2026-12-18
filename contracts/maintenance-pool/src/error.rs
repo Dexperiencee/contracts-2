@@ -45,6 +45,11 @@ pub enum Error {
     /// (deflationary / fee-on-transfer token reduced the contract balance).
     DeflationaryTransfer = 21,
     /// A `create_pool` call was made for a pool that already exists (#812).
+    ///
+    /// Defined before `WithdrawCapExceeded` even though its discriminant
+    /// (23) is higher: #812 and #815 were developed concurrently and each
+    /// claimed the next free code independently, landing out of order. See
+    /// the equivalent gap note for escrow's missing code 18 (#782).
     PoolAlreadyExists = 23,
     /// A single `withdraw` call would exceed the per-call withdraw cap (#815).
     WithdrawCapExceeded = 22,
