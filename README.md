@@ -319,6 +319,7 @@ fn upgrade(env, new_wasm_hash: BytesN<32>) -> Result<(), Error>;
 fn migrate(env, from_version: u32) -> Result<(), Error>;
 fn get_pool(env, pool_id: u64) -> Result<MaintenancePool, Error>;
 fn get_deposit(env, pool_id: u64, index: u32) -> Result<Deposit, Error>;
+fn get_deposit_index(env, pool_id: u64, sponsor: Address) -> Result<Option<u32>, Error>;
 fn get_admin(env) -> Result<Address, Error>;
 fn get_oracle(env) -> Result<Address, Error>;
 fn get_treasury(env) -> Result<Address, Error>;
@@ -354,6 +355,12 @@ fn is_paused_view(env) -> bool;
 - `is_paused_view`: read-only — returns `true` when the contract is
   paused (i.e. `pause` has been called and `unpause` has not). Unlike
   `pause`/`unpause` this does not require admin authorization.
+- `get_deposit_index`: returns the slot index of `sponsor`'s existing
+  deposit in `pool_id`, or `None` if the sponsor has no deposit yet.
+  Clients can use this before calling `deposit` to check whether the
+  sponsor already has a deposit (existing sponsors can always top up,
+  even at capacity) and, combined with `pool.deposit_count >=
+  MAX_DEPOSITS`, to predict a `TooManyDeposits` failure ahead of time.
 
 ### When can sponsors get money back?
 

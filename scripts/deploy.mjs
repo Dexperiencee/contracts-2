@@ -77,6 +77,17 @@ async function main() {
 
   const ledger = (await server.getLatestLedger()).sequence;
 
+  // Output record schema:
+  // - wasmHash is lower-case hex, not the StrKey ("contract hash") format
+  //   that `stellar contract` subcommands expect on the CLI. Convert with
+  //   e.g. `StrKey.encodeContractWasmHash(Buffer.from(wasmHash, "hex"))`
+  //   if a command needs the StrKey form.
+  // - This schema (contractName, contractAddress, wasmHash, network,
+  //   rpcUrl, ledger) is specific to this script. The `make deploy-*`
+  //   targets in the Makefile write a smaller, differently-shaped record
+  //   (contractName, contractAddress, network only, no wasmHash) to the
+  //   same deployments/<network>/<contract>.json path — the two are not
+  //   interchangeable.
   const record = {
     contractName,
     contractAddress,
