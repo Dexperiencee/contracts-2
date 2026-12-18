@@ -319,6 +319,7 @@ fn upgrade(env, new_wasm_hash: BytesN<32>) -> Result<(), Error>;
 fn migrate(env, from_version: u32) -> Result<(), Error>;
 fn get_pool(env, pool_id: u64) -> Result<MaintenancePool, Error>;
 fn get_deposit(env, pool_id: u64, index: u32) -> Result<Deposit, Error>;
+fn get_deposit_index(env, pool_id: u64, sponsor: Address) -> Result<Option<u32>, Error>;
 fn get_admin(env) -> Result<Address, Error>;
 fn get_oracle(env) -> Result<Address, Error>;
 fn get_treasury(env) -> Result<Address, Error>;
@@ -354,6 +355,13 @@ fn is_paused_view(env) -> bool;
 - `is_paused_view`: read-only — returns `true` when the contract is
   paused (i.e. `pause` has been called and `unpause` has not). Unlike
   `pause`/`unpause` this does not require admin authorization.
+- `get_deposit_index`: read-only — looks up whether `sponsor` already has a
+  deposit recorded in `pool_id`, returning `Some(index)` (usable with
+  `get_deposit`) if so, or `None` if they have not deposited yet. Since
+  `deposit` upserts by sponsor (one `Deposit` record per sponsor per pool)
+  and a pool is capped at `MAX_DEPOSITS` distinct sponsors, clients can
+  call this before depositing to predict whether a new-sponsor `deposit`
+  call would fail with `TooManyDeposits`.
 - `create_pool(pool_id, creator, token)`: must be called once before any
   `deposit` against that `pool_id` (#812). Before this was added, a pool
   was created implicitly by its first deposit, so a typo'd `pool_id`

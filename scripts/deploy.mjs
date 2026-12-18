@@ -77,6 +77,14 @@ async function main() {
 
   const ledger = (await server.getLatestLedger()).sequence;
 
+  // NOTE: `wasmHash` here is a plain hex string, not the StrKey ("contract
+  // hash") format some `stellar contract` CLI subcommands expect as input.
+  // Convert with e.g. `StrKey.encodeContract(Buffer.from(wasmHashHex, "hex"))`
+  // from @stellar/stellar-sdk if a StrKey-formatted hash is needed.
+  //
+  // This schema differs from the JSON record written by the Makefile's
+  // `deploy-*` targets (see Makefile), which only include `contractName`,
+  // `contractAddress`, and `network` and omit the wasm hash entirely.
   const record = {
     contractName,
     contractAddress,
